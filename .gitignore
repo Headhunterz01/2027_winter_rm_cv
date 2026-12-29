@@ -1,0 +1,12 @@
+build/
+.cache/
+.venv/
+__pycache__/
+.idea/
+*.mp4
+*.avi
+*.mkv
+*.onnx
+*.pt
+*.apk
+local.properties
