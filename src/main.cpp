@@ -2,29 +2,22 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <numeric>
-#include <sys/resource.h>
-#ifdef YOLO
-#include "yolo11.hpp"
-using Engine = auto_aim::YOLO11;
-#else
 #include "detector.hpp"
 using Engine = auto_aim::Detector;
-#endif
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point t) {
   return std::chrono::duration<double>(Clock::now() - t).count();
 }
 int main(int argc, char **argv) try {
-  if (argc != 4 && argc != 6)
+  if (argc != 4 && argc != 5)
     throw std::runtime_error(
-        "usage: engine CONFIG INPUT NEW_OUTPUT_DIR [CAMERA summer|tongji]");
+        "usage: engine CONFIG INPUT NEW_OUTPUT_DIR [CAMERA]");
   cv::setNumThreads(1);
   Engine engine(argv[1]);
   std::unique_ptr<Ranging> range;
-  if (argc == 6)
-    range = std::make_unique<Ranging>(argv[4], argv[5]);
+  if (argc == 5)
+    range = std::make_unique<Ranging>(argv[4]);
   std::ofstream distances;
   fs::path p(argv[2]), dir(argv[3]);
   if (!fs::is_regular_file(p))
@@ -45,24 +38,10 @@ int main(int argc, char **argv) try {
     distances.exceptions(std::ios::failbit | std::ios::badbit);
     distances.open(dir / "range.csv");
     distances << "frame,index,label,type,width_mm,height_mm,status,range_m,z_m,"
-                 "rms_px,u0,v0,u1,v1,u2,v2,u3,v3,refined,raw_m,raw_u0,raw_v0,"
-                 "raw_u1,raw_v1,raw_u2,raw_v2,raw_u3,raw_v3\n";
+                 "rms_px,u0,v0,u1,v1,u2,v2,u3,v3\n";
     fs::copy_file(argv[4], dir / "camera.yaml");
   }
-#ifndef YOLO
-  std::ofstream stages(dir / "stages.csv");
-  stages.exceptions(std::ios::badbit | std::ios::failbit);
-  stages << "frame,contours,bars,pairs,classified,kept,retried,retry_contours,"
-            "retry_bars,retry_pairs,retry_classified,retry_kept\n";
-  auto stage = [&](const Engine::Pass &s) {
-    stages << ',' << s.contours << ',' << s.bars << ',' << s.pairs << ','
-           << s.classified << ',' << s.kept;
-  };
-#endif
-  double alpha = 1, filtered = 0;
-#ifndef YOLO
-  alpha = engine.display_alpha;
-#endif
+  double alpha = engine.display_alpha, filtered = 0;
   std::ofstream display;
   if (range && alpha < 1) {
     display.open(dir / "display.csv");
@@ -72,10 +51,8 @@ int main(int argc, char **argv) try {
   std::string lastId;
   cv::Point2f lastCenter;
   cv::VideoWriter out;
-  std::vector<double> times;
-  int hits = 0;
-  auto cpu = std::clock();
-  auto start = Clock::now();
+  int n = 0, hits = 0;
+  const auto start = Clock::now();
   cv::Mat frame;
   while (true) {
     if (image)
@@ -91,29 +68,16 @@ int main(int argc, char **argv) try {
                   cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps,
                   frame.size()))
       throw std::runtime_error("writer failed");
-    int i = times.size();
+    int i = n++;
     auto t = Clock::now();
-    auto boxes = engine.detect(frame, i);
+    auto boxes = engine.detect(frame);
     double ms = elapsed(t) * 1000;
-#ifndef YOLO
-    stages << i;
-    stage(engine.primary);
-    stages << ',' << engine.retried;
-    stage(engine.retry);
-    stages << '\n';
-#endif
-    times.push_back(ms);
     hits += !boxes.empty();
     log << i << ',' << ms << ',' << boxes.size() << ',';
     // No overlays may be visible to the corner estimator.
-    std::vector<std::vector<cv::Point2f>> originals;
-    std::vector<bool> refined;
     if (range)
-      for (auto &a : boxes) {
-        originals.push_back(a.points);
-        refined.push_back(photometry::refine(
-            frame, a.points, *range, a.type == auto_aim::ArmorType::big));
-      }
+      for (auto &a : boxes)
+        photometry::refine(frame, a.points, *range, a.type == auto_aim::ArmorType::big);
     int j = 0;
     for (auto &a : boxes) {
       std::vector<cv::Point> poly(a.points.begin(), a.points.end());
@@ -127,7 +91,7 @@ int main(int argc, char **argv) try {
         auto e = range->solve(a.points, big);
         distances << i << ',' << j++ << ',' << name << ','
                   << (big ? "big" : "small") << ',' << (big ? 230 : 135) << ','
-                  << range->height(big) << ',' << e.status << ',';
+                  << Ranging::height_mm << ',' << e.status << ',';
         if (e.status == "ok") {
           distances << cv::norm(e.t) << ',' << e.t[2] << ',' << e.rms;
           double value = cv::norm(e.t);
@@ -153,13 +117,6 @@ int main(int argc, char **argv) try {
           name = "N/A " + name;
         }
         for (auto q : a.points)
-          distances << ',' << q.x << ',' << q.y;
-        auto &raw = originals.at(j - 1);
-        auto original = range->solve(raw, big);
-        distances << ',' << refined.at(j - 1) << ',';
-        if (original.status == "ok")
-          distances << cv::norm(original.t);
-        for (auto q : raw)
           distances << ',' << q.x << ',' << q.y;
         distances << '\n';
       }
@@ -187,22 +144,11 @@ int main(int argc, char **argv) try {
   if (range)
     distances.close();
   log.close();
-  double seconds = elapsed(start),
-         cpu_pct = 100. * (std::clock() - cpu) / CLOCKS_PER_SEC / seconds;
-  struct rusage usage{};
-  getrusage(RUSAGE_SELF, &usage);
-  int n = times.size(),
-      expected = image ? 1 : cvRound(cap.get(cv::CAP_PROP_FRAME_COUNT));
+  int expected = image ? 1 : cvRound(cap.get(cv::CAP_PROP_FRAME_COUNT));
   if (!n)
     throw std::runtime_error("no decoded frames");
-  std::sort(times.begin(), times.end());
-  auto quant = [&](double q) { return times.at(std::ceil(n * q) - 1); };
-  std::cout << "reported,processed,hits,ratio,mean_ms,p50_ms,p95_ms,e2e_fps,"
-               "cpu_pct,peak_MiB\n"
-            << expected << ',' << n << ',' << hits << ',' << 1. * hits / n
-            << ',' << std::accumulate(times.begin(), times.end(), 0.) / n << ','
-            << quant(.5) << ',' << quant(.95) << ',' << n / seconds << ','
-            << cpu_pct << ',' << usage.ru_maxrss / 1024. << "\n";
+  std::cout << "Frames: " << n << ", detected: " << hits
+            << ", FPS: " << n / elapsed(start) << std::endl;
   if (expected > 0 && expected != n) {
     std::cerr << "frame count mismatch\n";
     return 2;

@@ -6,15 +6,6 @@ namespace auto_aim {
 Detector::Detector(const std::string& config_path) : classifier_(config_path) {
   auto yaml = YAML::LoadFile(config_path);
 
-  double exponent = yaml["retry_gamma"].as<double>(.8);
-  if (!(exponent > 0 && exponent <= 1)) throw std::invalid_argument("invalid gamma");
-  gamma_.create(1, 256, CV_8U);
-  for (int i = 0; i < 256; i++)
-    gamma_.at<uchar>(0, i) = cv::saturate_cast<uchar>(255 * std::pow(i / 255., exponent));
-  color_min_ = yaml["retry_chroma"].as<int>(0);
-  channel_min_ = yaml["retry_peak"].as<int>(145);
-  if (color_min_ < 0 || color_min_ > 255 || channel_min_ < 0 || channel_min_ > 255)
-    throw std::invalid_argument("invalid retry threshold");
   fallback_threshold_ = yaml["fallback_threshold"].as<double>(0);
   display_alpha = yaml["display_alpha"].as<double>(1);
   if (!(display_alpha > 0 && display_alpha <= 1))
@@ -31,7 +22,7 @@ Detector::Detector(const std::string& config_path) : classifier_(config_path) {
   max_rectangular_error_ = yaml["max_rectangular_error"].as<double>() / 57.3;  // degree to rad
 }
 
-std::list<Armor> Detector::detect(const cv::Mat& bgr_img, int frame_count) {
+std::list<Armor> Detector::detect(const cv::Mat& bgr_img) {
   // 彩色图转灰度图
   cv::Mat gray_img;
   cv::cvtColor(bgr_img, gray_img, cv::COLOR_BGR2GRAY);
@@ -40,34 +31,20 @@ std::list<Armor> Detector::detect(const cv::Mat& bgr_img, int frame_count) {
   cv::Mat binary_img;
   cv::threshold(gray_img, binary_img, threshold_, 255, cv::THRESH_BINARY);
 
-  primary = {};
-  retry = {};
-  retried = false;
-  auto initial = extract(bgr_img, binary_img, primary, false);
+  auto initial = extract(bgr_img, binary_img);
   if (!initial.empty()) return initial;
   if (fallback_threshold_ > 0) {
-    retried = true;
     cv::threshold(gray_img, binary_img, fallback_threshold_, 255, cv::THRESH_BINARY);
-    return extract(bgr_img, binary_img, retry, false);
+    return extract(bgr_img, binary_img);
   }
-  if (!color_min_) return initial;
-  retried = true;
-  cv::Mat blue, red, diff, peak;
-  cv::extractChannel(bgr_img, blue, 0);
-  cv::extractChannel(bgr_img, red, 2);
-  cv::absdiff(blue, red, diff);
-  cv::max(blue, red, peak);
-  cv::bitwise_and(diff > color_min_, peak > channel_min_, binary_img);
-  return extract(bgr_img, binary_img, retry, true);
+  return initial;
 }
 
-std::list<Armor> Detector::extract(const cv::Mat& bgr_img, const cv::Mat& binary_img, Pass& stats,
-                                   bool rescue) {
+std::list<Armor> Detector::extract(const cv::Mat& bgr_img, const cv::Mat& binary_img) {
   // 获取轮廓点
   std::vector<std::vector<cv::Point>> contours;
   cv::findContours(binary_img, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_NONE);
 
-  stats.contours = contours.size();
   // 获取灯条
   std::size_t lightbar_id = 0;
   std::list<Lightbar> lightbars;
@@ -79,18 +56,11 @@ std::list<Armor> Detector::extract(const cv::Mat& bgr_img, const cv::Mat& binary
 
     if (!check_geometry(lightbar)) continue;
 
-    if (rescue) {
-      auto rect = cv::boundingRect(contour);
-      cv::Mat core;
-      cv::cvtColor(bgr_img(rect), core, cv::COLOR_BGR2GRAY);
-      if (cv::countNonZero(core > 110) < lightbar.length * .5) continue;
-    }
     lightbar.color = get_color(bgr_img, contour);
     lightbars.emplace_back(lightbar);
     lightbar_id += 1;
   }
 
-  stats.bars = lightbars.size();
   // 将灯条从左到右排序
   lightbars.sort([](const Lightbar& a, const Lightbar& b) { return a.center.x < b.center.x; });
 
@@ -103,24 +73,10 @@ std::list<Armor> Detector::extract(const cv::Mat& bgr_img, const cv::Mat& binary
       auto armor = Armor(*left, *right);
       if (!check_geometry(armor)) continue;
 
-      if (rescue && (std::abs(left->angle - right->angle) > .26 || armor.side_ratio > 1.35))
-        continue;
-      ++stats.pairs;
       armor.pattern = get_pattern(bgr_img, armor);
-      if (rescue) {
-        if (armor.pattern.empty()) continue;
-        cv::Mat gray;
-        cv::cvtColor(armor.pattern, gray, cv::COLOR_BGR2GRAY);
-        cv::Rect middle(gray.cols / 4, gray.rows / 4, gray.cols / 2, gray.rows / 2);
-        if (middle.empty() || cv::countNonZero(gray(middle) > 34) < middle.area() * .05) continue;
-        cv::Mat enhanced;
-        cv::LUT(armor.pattern, gamma_, enhanced);
-        armor.pattern = enhanced;
-      }
       classifier_.classify(armor);
       if (!check_name(armor)) continue;
 
-      ++stats.classified;
       armor.type = get_type(armor);
       if (!check_type(armor)) continue;
 
@@ -159,7 +115,6 @@ std::list<Armor> Detector::extract(const cv::Mat& bgr_img, const cv::Mat& binary
 
   armors.remove_if([&](const Armor& a) { return a.duplicated; });
 
-  stats.kept = armors.size();
   return armors;
 }
 
@@ -224,7 +179,6 @@ cv::Mat Detector::get_pattern(const cv::Mat& bgr_img, const Armor& armor) const 
 
 ArmorType Detector::get_type(const Armor& armor) {
   /// 优先根据当前armor.ratio判断
-  /// TODO: 25赛季是否还需要根据比例判断大小装甲？能否根据图案直接判断？
 
   if (armor.ratio > 3.0) {
     return ArmorType::big;
@@ -240,7 +194,6 @@ ArmorType Detector::get_type(const Armor& armor) {
   }
 
   // 其他所有（工程、哨兵、前哨站、步兵）都是小装甲板
-  /// TODO: 基地顶装甲是小装甲板
   return ArmorType::small;
 }
 

@@ -88,7 +88,7 @@ int main(int argc, char **argv) try {
   if (mode != "record") {
     stamps.open(dir / ("frames" + suffix + ".csv"));
     stamps << "index,id,device_raw,host_us\n";
-  } else if (std::getenv("HIK_TEST")) startClip();
+  }
   gint64 lastSpace = 0;
   arv_camera_start_acquisition(cam, &error);
   check();
@@ -126,11 +126,6 @@ int main(int argc, char **argv) try {
     }
     if (video.isOpened())
       video.write(bgr);
-    if (mode == "record" && std::getenv("HIK_TEST")) {
-      if (n >= 90)
-        break;
-      continue;
-    }
     cv::Mat view;
     cv::resize(bgr, view, {960, 720});
     if (rotate) cv::rotate(view, view, cv::ROTATE_180);

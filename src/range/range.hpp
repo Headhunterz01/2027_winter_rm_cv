@@ -2,7 +2,7 @@
 #include <fstream>
 #include <opencv2/opencv.hpp>
 // Adapted from TongjiSuperPower/sp_vision_25 tasks/auto_aim/solver.cpp
-// bd9f5e7, MIT, see traditional_cv/LICENSE. Units: metres.
+// bd9f5e7, MIT, see src/detector/LICENSE. Units: metres.
 struct Estimate {
   cv::Vec3d t{};
   double rms = 0;
@@ -11,10 +11,7 @@ struct Estimate {
 struct Ranging {
   cv::Mat K, D;
   cv::Size size;
-  bool summer;
-  Ranging(std::string path, std::string mode) : summer(mode == "summer") {
-    if (!summer && mode != "tongji")
-      throw std::invalid_argument("use summer or tongji");
+  explicit Ranging(const std::string &path) {
     cv::FileStorage f(path, cv::FileStorage::READ);
     f["camera_matrix"] >> K;
     f["dist_coeffs"] >> D;
@@ -29,7 +26,7 @@ struct Ranging {
              .contains(cv::Point2d(K.at<double>(0, 2), K.at<double>(1, 2))))
       throw std::invalid_argument("bad camera");
   }
-  int height(bool big) const { return summer && !big ? 55 : 56; }
+  static constexpr int height_mm = 56;
   Estimate solve(const std::vector<cv::Point2f> &p, bool big) const {
     Estimate e;
     if (p.size() != 4)
@@ -40,7 +37,7 @@ struct Ranging {
         return e;
     if (!cv::isContourConvex(p) || cv::contourArea(p, true) < 16)
       return e;
-    float w = (big ? 230 : 135) * .0005f, h = height(big) * .0005f;
+    float w = (big ? 230 : 135) * .0005f, h = height_mm * .0005f;
     std::vector<cv::Point3f> obj{
         {0, w, h}, {0, -w, h}, {0, -w, -h}, {0, w, -h}};
     cv::Vec3d r;

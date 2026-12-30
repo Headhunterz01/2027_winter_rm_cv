@@ -12,17 +12,9 @@ add_executable(calibrate src/camera/calibrate.cpp)
 target_link_libraries(calibrate PRIVATE ${OpenCV_LIBS})
 add_executable(baseline src/main.cpp)
 target_link_libraries(baseline PRIVATE detector)
-option(WITH_YOLO "Build OpenVINO comparison" OFF)
-if(WITH_YOLO)
-  add_subdirectory(src/yolo/runtime)
-  add_executable(yolo src/main.cpp src/yolo/yolo11.cpp)
-  target_compile_definitions(yolo PRIVATE YOLO)
-  target_include_directories(yolo PRIVATE src/yolo)
-  target_link_libraries(yolo PRIVATE armor infer)
-endif()
 
 add_custom_target(fetch_models
-  COMMAND ${CMAKE_COMMAND} -DWITH_YOLO=${WITH_YOLO} -P cmake/models.cmake
+  COMMAND ${CMAKE_COMMAND} -P cmake/models.cmake
   WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 option(WITH_CAMERA "Build USB camera capture with Aravis" OFF)
 if(WITH_CAMERA)

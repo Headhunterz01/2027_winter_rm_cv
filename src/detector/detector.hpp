@@ -13,27 +13,17 @@ namespace auto_aim {
 
 class Detector {
  public:
-  struct Pass {
-    int contours = 0, bars = 0, pairs = 0, classified = 0, kept = 0;
-  };
-  Pass primary, retry;
-  bool retried = false;
+  double display_alpha = 1;
   Detector(const std::string& config_path);
 
-  std::list<Armor> detect(const cv::Mat& bgr_img, int frame_count = -1);
+  std::list<Armor> detect(const cv::Mat& bgr_img);
 
  private:
   Classifier classifier_;
 
   double threshold_;
   double fallback_threshold_;
- public:
-  double display_alpha = 1;
- private:
-  int color_min_, channel_min_;
-  cv::Mat gamma_;
-  std::list<Armor> extract(const cv::Mat& bgr_img, const cv::Mat& binary_img, Pass& stats,
-                           bool rescue);
+  std::list<Armor> extract(const cv::Mat& bgr_img, const cv::Mat& binary_img);
   double max_angle_error_;
   double min_lightbar_ratio_, max_lightbar_ratio_;
   double min_lightbar_length_;

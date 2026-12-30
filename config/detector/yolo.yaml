@@ -1,2 +1,0 @@
-model: models/yolo11.xml
-min_confidence: 0.8

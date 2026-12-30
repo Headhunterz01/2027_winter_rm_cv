@@ -9,8 +9,6 @@ foreach(entry IN LISTS entries)
   if(NOT match)
     message(FATAL_ERROR "Invalid model manifest")
   endif()
-  if(WITH_YOLO OR name STREQUAL "tiny_resnet.onnx")
-    file(DOWNLOAD "https://raw.githubusercontent.com/TongjiSuperPower/sp_vision_25/${rev}/assets/${name}"
-         "models/${name}" EXPECTED_HASH SHA256=${hash} TLS_VERIFY ON)
-  endif()
+  file(DOWNLOAD "https://raw.githubusercontent.com/TongjiSuperPower/sp_vision_25/${rev}/assets/${name}"
+       "models/${name}" EXPECTED_HASH SHA256=${hash} TLS_VERIFY ON)
 endforeach()
