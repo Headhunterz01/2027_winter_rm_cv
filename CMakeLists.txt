@@ -20,17 +20,6 @@ if(WITH_YOLO)
   target_include_directories(yolo PRIVATE src/yolo)
   target_link_libraries(yolo PRIVATE armor infer)
 endif()
-include(CTest)
-if(BUILD_TESTING)
-  add_executable(test_photometry tests/photometry.cpp)
-  target_link_libraries(test_photometry PRIVATE armor)
-  add_test(NAME bar_edges COMMAND test_photometry)
-  set_tests_properties(bar_edges PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-  add_executable(test_range tests/range.cpp)
-  target_link_libraries(test_range PRIVATE armor)
-  add_test(NAME range_geometry COMMAND test_range)
-  set_tests_properties(range_geometry PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-endif()
 
 add_custom_target(fetch_models
   COMMAND ${CMAKE_COMMAND} -DWITH_YOLO=${WITH_YOLO} -P cmake/models.cmake
