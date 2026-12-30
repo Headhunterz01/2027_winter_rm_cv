@@ -4,7 +4,7 @@ int main() {
   double worst = 0;
   for (auto file : {"summer", "camera_46", "camera_radial"}) {
     for (auto mode : {"summer", "tongji"}) {
-      Ranging solver(std::string("calibration/configs/") + file + ".yaml",
+      Ranging solver(std::string("config/camera/") + file + ".yaml",
                      mode);
       for (bool big : {false, true})
         for (double z : {1.5, 3., 5., 8.})

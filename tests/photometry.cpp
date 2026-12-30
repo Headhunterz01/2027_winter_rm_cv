@@ -3,7 +3,7 @@
 // Independent image formation: XY-plane strips, rendered on a 4x grid.
 // Pixel coordinates represent sample centres. No detector or model weights.
 int main() {
-  Ranging camera("calibration/configs/summer.yaml", "summer");
+  Ranging camera("config/camera/summer.yaml", "summer");
   cv::setNumThreads(1);
   int n = 0, used = 0;
   double before = 0, after = 0;
